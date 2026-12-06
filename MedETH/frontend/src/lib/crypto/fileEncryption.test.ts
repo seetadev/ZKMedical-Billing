@@ -1,11 +1,11 @@
-import { describe, it } from "node:test";
+import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import {
   encryptBytesForIpfs,
   decryptIpfsPayload,
   createOpaqueCiphertextFile,
   HEADER_LENGTH_BYTES,
-} from "./fileEncryption.ts";
+} from "./fileEncryption";
 
 describe("fileEncryption (AES-256-GCM)", () => {
   it("round-trips bytes and metadata identically", async () => {

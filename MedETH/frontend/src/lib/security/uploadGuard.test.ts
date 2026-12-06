@@ -1,9 +1,9 @@
-import { describe, it } from "node:test";
+import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import {
   isSensitiveUploadsEnabled,
   assertSensitiveUploadsEnabled,
-} from "./uploadGuard.ts";
+} from "./uploadGuard";
 
 describe("uploadGuard (Step 2 containment)", () => {
   it("blocks sensitive uploads by default when env var is unset or false", () => {
