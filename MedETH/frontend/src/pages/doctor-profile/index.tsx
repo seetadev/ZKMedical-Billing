@@ -107,6 +107,18 @@ const index = () => {
   };
 
   const uploadFile = async (file) => {
+    if (process.env.NEXT_PUBLIC_ENABLE_SENSITIVE_UPLOADS !== "true") {
+      toast({
+        title: "Upload Blocked",
+        description:
+          "Sensitive document uploads to IPFS are disabled until client-side encryption is enabled.",
+        status: "warning",
+        duration: 4000,
+        isClosable: true,
+        position: "top-right",
+      });
+      return;
+    }
     const output = await lighthouse.upload(
       file,
       process.env.NEXT_PUBLIC_LIGHTHOUSE_API_KEY,

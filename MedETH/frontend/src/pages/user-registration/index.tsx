@@ -38,6 +38,10 @@ import lighthouse from "@lighthouse-web3/sdk";
 import * as LitJsSdk from "@lit-protocol/lit-node-client";
 import { LitNetwork } from "@lit-protocol/constants";
 import Spinner from "@/components/Spinner/Spinner";
+import {
+  isSensitiveUploadsEnabled,
+  SENSITIVE_UPLOAD_DISABLED_MESSAGE,
+} from "@/lib/security/uploadGuard";
 
 const UserRegistration = () => {
   const toast = useToast();
@@ -65,6 +69,17 @@ const UserRegistration = () => {
   };
 
   const uploadFile = async (file) => {
+    if (!isSensitiveUploadsEnabled()) {
+      toast({
+        title: "Upload Blocked",
+        description: SENSITIVE_UPLOAD_DISABLED_MESSAGE,
+        status: "warning",
+        duration: 4000,
+        isClosable: true,
+        position: "top-right",
+      });
+      return;
+    }
     const output = await lighthouse.upload(
       file,
       process.env.NEXT_PUBLIC_LIGHTHOUSE_API_KEY,

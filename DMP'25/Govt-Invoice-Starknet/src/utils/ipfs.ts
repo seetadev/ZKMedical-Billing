@@ -37,7 +37,19 @@ export interface BlockchainFileMetadata {
 /**
  * Upload file to IPFS via Pinata
  */
+const SENSITIVE_UPLOADS_ENABLED =
+  import.meta.env.VITE_ENABLE_SENSITIVE_UPLOADS === "true";
+
+function assertSensitiveUploadsEnabled(): void {
+  if (!SENSITIVE_UPLOADS_ENABLED) {
+    throw new Error(
+      "Sensitive invoice uploads to IPFS are disabled until client-side encryption is enabled (VITE_ENABLE_SENSITIVE_UPLOADS=true)."
+    );
+  }
+}
+
 export async function uploadFileToIPFS(file: File): Promise<string> {
+  assertSensitiveUploadsEnabled();
   if (!PINATA_API_KEY || !PINATA_SECRET_KEY) {
     throw new Error("Pinata API credentials not configured");
   }
@@ -87,6 +99,7 @@ export async function uploadJSONToIPFS(
   data: any,
   filename?: string
 ): Promise<string> {
+  assertSensitiveUploadsEnabled();
   console.log("Uploading JSON to IPFS:", data);
   console.log("Filename:", filename);
   console.log("Pinata API Key:", PINATA_API_KEY);

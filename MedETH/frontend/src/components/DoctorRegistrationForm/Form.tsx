@@ -34,6 +34,10 @@ import {
 } from "@chakra-ui/react";
 
 import { useToast } from "@chakra-ui/react";
+import {
+  isSensitiveUploadsEnabled,
+  SENSITIVE_UPLOAD_DISABLED_MESSAGE,
+} from "@/lib/security/uploadGuard";
 import lighthouse from "@lighthouse-web3/sdk";
 import * as LitJsSdk from "@lit-protocol/lit-node-client";
 import { LitNetwork } from "@lit-protocol/constants";
@@ -51,6 +55,17 @@ const Form1 = ({ getName, getAge, getProfile }) => {
   };
 
   const uploadFile = async (file) => {
+    if (!isSensitiveUploadsEnabled()) {
+      toast({
+        title: "Upload Blocked",
+        description: SENSITIVE_UPLOAD_DISABLED_MESSAGE,
+        status: "warning",
+        duration: 4000,
+        isClosable: true,
+        position: "top-right",
+      });
+      return;
+    }
     const output = await lighthouse.upload(
       file,
       process.env.NEXT_PUBLIC_LIGHTHOUSE_API_KEY,
@@ -152,6 +167,17 @@ const Form2 = ({ getAdhar, getSpec, getEmail }) => {
   };
 
   const uploadFile = async (file) => {
+    if (!isSensitiveUploadsEnabled()) {
+      toast({
+        title: "Upload Blocked",
+        description: SENSITIVE_UPLOAD_DISABLED_MESSAGE,
+        status: "warning",
+        duration: 4000,
+        isClosable: true,
+        position: "top-right",
+      });
+      return;
+    }
     const output = await lighthouse.upload(
       file,
       process.env.NEXT_PUBLIC_LIGHTHOUSE_API_KEY,
@@ -285,6 +311,17 @@ const Form3 = ({ getDegree, getLicenseNo }) => {
   };
 
   const uploadFile = async (file) => {
+    if (!isSensitiveUploadsEnabled()) {
+      toast({
+        title: "Upload Blocked",
+        description: SENSITIVE_UPLOAD_DISABLED_MESSAGE,
+        status: "warning",
+        duration: 4000,
+        isClosable: true,
+        position: "top-right",
+      });
+      return;
+    }
     const output = await lighthouse.upload(
       file,
       process.env.NEXT_PUBLIC_LIGHTHOUSE_API_KEY,

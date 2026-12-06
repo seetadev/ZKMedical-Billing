@@ -37,6 +37,10 @@ import {
 
 import doctorsideabi from "../../utils/abis/doctorsideabi.json";
 import lighthouse from "@lighthouse-web3/sdk";
+import {
+  isSensitiveUploadsEnabled,
+  SENSITIVE_UPLOAD_DISABLED_MESSAGE,
+} from "@/lib/security/uploadGuard";
 
 export default function ProfileForm() {
   const [diabetes, setDiabetes] = useState(false);
@@ -54,6 +58,17 @@ export default function ProfileForm() {
   };
 
   const uploadFile = async (file) => {
+    if (!isSensitiveUploadsEnabled()) {
+      toast({
+        title: "Upload Blocked",
+        description: SENSITIVE_UPLOAD_DISABLED_MESSAGE,
+        status: "warning",
+        duration: 4000,
+        isClosable: true,
+        position: "top-right",
+      });
+      return;
+    }
     const output = await lighthouse.upload(
       file,
       process.env.NEXT_PUBLIC_LIGHTHOUSE_API_KEY,
