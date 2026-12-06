@@ -40,6 +40,7 @@ import {
 } from "@/lib/security/uploadGuard";
 import Spinner from "@/components/Spinner/Spinner";
 import { encryptAndUploadToIpfs } from "@/lib/crypto/encryptedIpfs";
+import { uploadPublicAvatar } from "@/lib/ipfs/publicAvatar";
 
 const Form1 = ({ getName, getAge, getProfile }) => {
   const toast = useToast();
@@ -53,27 +54,14 @@ const Form1 = ({ getName, getAge, getProfile }) => {
   };
 
   const uploadFile = async (files: FileList | null) => {
-    if (!isSensitiveUploadsEnabled()) {
-      toast({
-        title: "Upload Blocked",
-        description: SENSITIVE_UPLOAD_DISABLED_MESSAGE,
-        status: "warning",
-        duration: 4000,
-        isClosable: true,
-        position: "top-right",
-      });
-      return;
-    }
     const selectedFile = files?.[0];
     if (!selectedFile) return;
     try {
-      const provider = new ethers.providers.Web3Provider(window.ethereum);
-      const accounts = await provider.send("eth_requestAccounts", []);
-      const encryptedRef = await encryptAndUploadToIpfs(selectedFile, [accounts[0]]);
-      setIpfsUrl(JSON.stringify(encryptedRef));
+      const cid = await uploadPublicAvatar(selectedFile);
+      setIpfsUrl(cid);
       toast({
-        title: "Encrypted Display Image Uploaded",
-        description: "Encrypted client-side before IPFS upload.",
+        title: "Display Image Uploaded",
+        description: "Public doctor avatar uploaded to IPFS.",
         status: "success",
         duration: 2000,
         isClosable: true,
@@ -81,8 +69,8 @@ const Form1 = ({ getName, getAge, getProfile }) => {
       });
     } catch (err: any) {
       toast({
-        title: "Encrypted Upload Failed",
-        description: err?.message || "Could not encrypt and upload image.",
+        title: "Avatar Upload Failed",
+        description: err?.message || "Could not upload display image.",
         status: "error",
         duration: 4000,
         isClosable: true,

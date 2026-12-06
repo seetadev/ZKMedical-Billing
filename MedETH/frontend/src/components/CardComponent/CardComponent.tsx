@@ -27,7 +27,10 @@ import { ethers } from "ethers";
 import { useSigner } from "wagmi";
 import { useToast } from "@chakra-ui/react";
 import doctorsideabi from "../../utils/abis/doctorsideabi.json";
-import { fetchAndDecryptFromIpfs } from "@/lib/crypto/encryptedIpfs";
+import {
+  fetchAndDecryptFromIpfs,
+  isEncryptedIpfsReference,
+} from "@/lib/crypto/encryptedIpfs";
 
 const CardComponent = ({ sysUser, signal }) => {
   const age = sysUser.userAge.toNumber();
@@ -70,11 +73,16 @@ const CardComponent = ({ sysUser, signal }) => {
 
   const handleDecryptDegree = async (encryptedRefJson) => {
     try {
+      if (!isEncryptedIpfsReference(encryptedRefJson)) {
+        const gateway =
+          process.env.NEXT_PUBLIC_IPFS_GATEWAY ||
+          "https://gateway.lighthouse.storage/ipfs";
+        setDecryptedDegreeUrl(`${gateway}/${encodeURIComponent(encryptedRefJson)}`);
+        return;
+      }
       const provider = new ethers.providers.Web3Provider(window.ethereum);
-      await provider.send("eth_requestAccounts", []);
-      const ethersSigner = provider.getSigner();
-
-      const handle = await fetchAndDecryptFromIpfs(encryptedRefJson, ethersSigner);
+      const accounts = await provider.send("eth_requestAccounts", []);
+      const handle = await fetchAndDecryptFromIpfs(encryptedRefJson, accounts[0]);
       if (revokeDegreeUrl) {
         revokeDegreeUrl();
       }

@@ -4,6 +4,10 @@ import ProfileForm from "../../components/ProfileForm/ProfileForm";
 import { ethers } from "ethers";
 import doctorsideabi from "../../utils/abis/doctorsideabi.json";
 import {
+  fetchAndDecryptFromIpfs,
+  isEncryptedIpfsReference,
+} from "@/lib/crypto/encryptedIpfs";
+import {
   Card,
   CardHeader,
   Center,
@@ -229,14 +233,43 @@ export default function Profile() {
               </CardBody>
               <CardFooter>
                 <Stack align={"center"}>
-                  <Button>
-                    <Link
-                      href={`https://gateway.lighthouse.storage/ipfs/${item[4]}`}
-                      isExternal
+                  {isEncryptedIpfsReference(item[4]) ? (
+                    <Button
+                      onClick={async () => {
+                        try {
+                          const provider = new ethers.providers.Web3Provider(
+                            window.ethereum
+                          );
+                          const accounts = await provider.send(
+                            "eth_requestAccounts",
+                            []
+                          );
+                          const handle = await fetchAndDecryptFromIpfs(
+                            item[4],
+                            accounts[0]
+                          );
+                          const { url, revoke } = handle.createBlobUrl();
+                          window.open(url, "_blank", "noopener,noreferrer");
+                          setTimeout(() => revoke(), 60_000);
+                        } catch (err: any) {
+                          console.error(err?.message || "Decryption failed");
+                        }
+                      }}
                     >
-                      View Document
-                    </Link>
-                  </Button>
+                      Decrypt &amp; View Document
+                    </Button>
+                  ) : (
+                    <Button>
+                      <Link
+                        href={`https://gateway.lighthouse.storage/ipfs/${encodeURIComponent(
+                          item[4]
+                        )}`}
+                        isExternal
+                      >
+                        View Document
+                      </Link>
+                    </Button>
+                  )}
                 </Stack>
               </CardFooter>
             </Card>
