@@ -4,6 +4,7 @@ export const ALG_AES_256_GCM = 1;
 export const IV_LENGTH_BYTES = 12; // 96-bit NIST recommended IV for AES-GCM
 export const KEY_LENGTH_BITS = 256;
 export const HEADER_LENGTH_BYTES = 5 + 1 + 1 + 1 + IV_LENGTH_BYTES; // 20 bytes
+export const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MiB cap for in-memory WebCrypto
 
 export interface EncryptedFileMetadata {
   name: string;
@@ -73,8 +74,20 @@ export async function encryptBytesForIpfs(
   fileBytes: Uint8Array,
   metadata: Omit<EncryptedFileMetadata, "size" | "encryptedAt">
 ): Promise<EncryptedFileResult> {
+  if (fileBytes.byteLength > MAX_FILE_SIZE_BYTES) {
+    throw new Error(
+      `File size (${fileBytes.byteLength} bytes) exceeds maximum supported size (${MAX_FILE_SIZE_BYTES} bytes).`
+    );
+  }
   const webCrypto = getWebCrypto();
   const iv = webCrypto.getRandomValues(new Uint8Array(IV_LENGTH_BYTES));
+
+  const header = new Uint8Array(HEADER_LENGTH_BYTES);
+  header.set(ENVELOPE_MAGIC, 0);
+  header[5] = ENVELOPE_VERSION;
+  header[6] = ALG_AES_256_GCM;
+  header[7] = IV_LENGTH_BYTES;
+  header.set(iv, 8);
 
   const key = await webCrypto.subtle.generateKey(
     { name: "AES-GCM", length: KEY_LENGTH_BITS },
@@ -93,18 +106,14 @@ export async function encryptBytesForIpfs(
   });
 
   const ciphertextBuf = await webCrypto.subtle.encrypt(
-    { name: "AES-GCM", iv, tagLength: 128 },
+    { name: "AES-GCM", iv, additionalData: header, tagLength: 128 },
     key,
     innerPayload
   );
   const ciphertext = new Uint8Array(ciphertextBuf);
 
   const envelope = new Uint8Array(HEADER_LENGTH_BYTES + ciphertext.length);
-  envelope.set(ENVELOPE_MAGIC, 0);
-  envelope[5] = ENVELOPE_VERSION;
-  envelope[6] = ALG_AES_256_GCM;
-  envelope[7] = IV_LENGTH_BYTES;
-  envelope.set(iv, 8);
+  envelope.set(header, 0);
   envelope.set(ciphertext, HEADER_LENGTH_BYTES);
 
   // Best-effort zeroing of plaintext buffer
@@ -165,6 +174,7 @@ export async function decryptIpfsPayload(
     throw new Error("Decryption failed: key must be 256 bits (32 bytes).");
   }
 
+  const header = envelope.subarray(0, HEADER_LENGTH_BYTES);
   const iv = envelope.subarray(8, 8 + IV_LENGTH_BYTES);
   const ciphertext = envelope.subarray(HEADER_LENGTH_BYTES);
 
@@ -179,7 +189,7 @@ export async function decryptIpfsPayload(
   let plaintextBuf: ArrayBuffer;
   try {
     plaintextBuf = await webCrypto.subtle.decrypt(
-      { name: "AES-GCM", iv, tagLength: 128 },
+      { name: "AES-GCM", iv, additionalData: header, tagLength: 128 },
       key,
       ciphertext
     );

@@ -7,13 +7,10 @@ import {
   type EncryptedFileMetadata,
 } from "./fileEncryption";
 import {
-  unwrapFileKeyWithLit,
-  wrapFileKeyWithLit,
-  type LitCryptoAdapter,
-  type LitNetworkName,
-  type WalletSignerLike,
+  NotConfiguredKeyWrapper,
+  type KeyWrapper,
   type WrappedKeyEnvelope,
-} from "./litAccessControl";
+} from "./keyWrapper";
 
 export interface EncryptedIpfsReference {
   v: 1;
@@ -23,6 +20,22 @@ export interface EncryptedIpfsReference {
 
 export type IpfsUploader = (opaqueCiphertextFile: File) => Promise<string>;
 export type IpfsFetcher = (cid: string) => Promise<Uint8Array>;
+
+export function isEncryptedIpfsReference(value: string): boolean {
+  if (!value || !value.trim().startsWith("{")) return false;
+  try {
+    const parsed = JSON.parse(value) as Partial<EncryptedIpfsReference>;
+    return (
+      parsed.v === 1 &&
+      typeof parsed.cid === "string" &&
+      parsed.cid.length > 0 &&
+      typeof parsed.wrappedKey === "object" &&
+      parsed.wrappedKey !== null
+    );
+  } catch {
+    return false;
+  }
+}
 
 async function defaultLighthouseUploader(opaqueCiphertextFile: File): Promise<string> {
   const apiKey = process.env.NEXT_PUBLIC_LIGHTHOUSE_API_KEY;
@@ -49,29 +62,24 @@ async function defaultIpfsFetcher(cid: string): Promise<Uint8Array> {
 }
 
 /**
- * Encrypts a File client-side (AES-256-GCM), wraps the per-file key with Lit identity ACCs,
+ * Encrypts a File client-side (AES-256-GCM), wraps the per-file key using the injected KeyWrapper,
  * wipes the plaintext key from memory, and uploads ONLY the opaque ciphertext to IPFS.
  */
 export async function encryptAndUploadToIpfs(
   file: File,
   authorizedAddresses: string[],
   options?: {
-    chain?: string;
-    litNetwork?: LitNetworkName;
-    litAdapter?: LitCryptoAdapter;
+    keyWrapper?: KeyWrapper;
     uploader?: IpfsUploader;
   }
 ): Promise<EncryptedIpfsReference> {
   assertSensitiveUploadsEnabled();
 
+  const keyWrapper = options?.keyWrapper ?? NotConfiguredKeyWrapper;
   const encrypted = await encryptFileForIpfs(file);
   let wrappedKey: WrappedKeyEnvelope;
   try {
-    wrappedKey = await wrapFileKeyWithLit(encrypted.rawKeyBytes, authorizedAddresses, {
-      chain: options?.chain,
-      litNetwork: options?.litNetwork,
-      adapter: options?.litAdapter,
-    });
+    wrappedKey = await keyWrapper.wrapKey(encrypted.rawKeyBytes, authorizedAddresses);
   } finally {
     encrypted.zeroKey();
   }
@@ -95,14 +103,14 @@ export interface DecryptedRecordHandle {
 }
 
 /**
- * Fetches ciphertext by CID, unwraps the per-file AES key via Lit identity ACCs,
+ * Fetches ciphertext by CID, unwraps the per-file AES key via the injected KeyWrapper,
  * decrypts and authenticates in-browser, and returns a revocable Blob URL factory.
  */
 export async function fetchAndDecryptFromIpfs(
   referenceOrJson: string | EncryptedIpfsReference,
-  signer: WalletSignerLike,
+  requesterAddress?: string,
   options?: {
-    litAdapter?: LitCryptoAdapter;
+    keyWrapper?: KeyWrapper;
     fetcher?: IpfsFetcher;
   }
 ): Promise<DecryptedRecordHandle> {
@@ -115,11 +123,10 @@ export async function fetchAndDecryptFromIpfs(
     throw new Error("Invalid encrypted IPFS reference.");
   }
 
+  const keyWrapper = options?.keyWrapper ?? NotConfiguredKeyWrapper;
   const fetcher = options?.fetcher ?? defaultIpfsFetcher;
   const ciphertextBytes = await fetcher(ref.cid);
-  const rawKeyBytes = await unwrapFileKeyWithLit(ref.wrappedKey, signer, {
-    adapter: options?.litAdapter,
-  });
+  const rawKeyBytes = await keyWrapper.unwrapKey(ref.wrappedKey, requesterAddress);
 
   try {
     const decrypted = await decryptIpfsPayload(ciphertextBytes, rawKeyBytes);
