@@ -70,6 +70,11 @@ export const ipfsService = {
    * Pins a saved invoice to IPFS
    */
   async pinToIpfs(invoice: SavedInvoice): Promise<PinataPinResponse> {
+    if (import.meta.env.VITE_ENABLE_SENSITIVE_UPLOADS !== "true") {
+      throw new Error(
+        "Sensitive medical record uploads to IPFS are disabled until client-side encryption is enabled."
+      );
+    }
     try {
       const headers = this.getHeaders();
       const body = {

@@ -34,10 +34,13 @@ import {
 } from "@chakra-ui/react";
 
 import { useToast } from "@chakra-ui/react";
-import lighthouse from "@lighthouse-web3/sdk";
-import * as LitJsSdk from "@lit-protocol/lit-node-client";
-import { LitNetwork } from "@lit-protocol/constants";
+import {
+  isSensitiveUploadsEnabled,
+  SENSITIVE_UPLOAD_DISABLED_MESSAGE,
+} from "@/lib/security/uploadGuard";
 import Spinner from "@/components/Spinner/Spinner";
+import { encryptAndUploadToIpfs } from "@/lib/crypto/encryptedIpfs";
+import { uploadPublicAvatar } from "@/lib/ipfs/publicAvatar";
 
 const Form1 = ({ getName, getAge, getProfile }) => {
   const toast = useToast();
@@ -50,30 +53,30 @@ const Form1 = ({ getName, getAge, getProfile }) => {
     console.log(percentageDone);
   };
 
-  const uploadFile = async (file) => {
-    const output = await lighthouse.upload(
-      file,
-      process.env.NEXT_PUBLIC_LIGHTHOUSE_API_KEY,
-      false,
-      null,
-      progressCallback
-    );
-    console.log("File Status:", output);
-
-    setIpfsUrl(output.data.Hash);
-
-    toast({
-      title: "Display Image Uploaded to the IPFS.",
-      description: "Congratulations 🎉 ",
-      status: "success",
-      duration: 1000,
-      isClosable: true,
-      position: "top-right",
-    });
-
-    console.log(
-      "Visit at https://gateway.lighthouse.storage/ipfs/" + output.data.Hash
-    );
+  const uploadFile = async (files: FileList | null) => {
+    const selectedFile = files?.[0];
+    if (!selectedFile) return;
+    try {
+      const cid = await uploadPublicAvatar(selectedFile);
+      setIpfsUrl(cid);
+      toast({
+        title: "Display Image Uploaded",
+        description: "Public doctor avatar uploaded to IPFS.",
+        status: "success",
+        duration: 2000,
+        isClosable: true,
+        position: "top-right",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Avatar Upload Failed",
+        description: err?.message || "Could not upload display image.",
+        status: "error",
+        duration: 4000,
+        isClosable: true,
+        position: "top-right",
+      });
+    }
   };
 
   const handleName = (e) => {
@@ -151,32 +154,6 @@ const Form2 = ({ getAdhar, getSpec, getEmail }) => {
     console.log(percentageDone);
   };
 
-  const uploadFile = async (file) => {
-    const output = await lighthouse.upload(
-      file,
-      process.env.NEXT_PUBLIC_LIGHTHOUSE_API_KEY,
-      false,
-      null,
-      progressCallback
-    );
-    console.log("File Status:", output);
-
-    setIpfsUrl(output.data.Hash);
-
-    toast({
-      title: "Aadhar Card Uploaded to the IPFS.",
-      description: "Congratulations 🎉 ",
-      status: "success",
-      duration: 1000,
-      isClosable: true,
-      position: "top-right",
-    });
-
-    console.log(
-      "Visit at https://gateway.lighthouse.storage/ipfs/" + output.data.Hash
-    );
-  };
-
   const handleSpec = (e) => {
     getSpec(e);
   };
@@ -184,7 +161,7 @@ const Form2 = ({ getAdhar, getSpec, getEmail }) => {
     getEmail(e);
   };
 
-  getAdhar(ipfsUrl);
+  getAdhar("");
   return (
     <SimpleGrid>
       <Heading w="100%" textAlign={"center"} fontWeight="normal" mb="2%">
@@ -202,19 +179,6 @@ const Form2 = ({ getAdhar, getSpec, getEmail }) => {
           onChange={(e) => handleEmail(e.target.value)}
         />
         <FormHelperText>We'll never share your email.</FormHelperText>
-      </FormControl>
-      <FormControl mt="2%">
-        <FormLabel
-          fontWeight={"normal"}
-          color="gray.700"
-          _dark={{
-            color: "gray.50",
-          }}
-        >
-          Aadhaar Card
-        </FormLabel>
-
-        <Input onChange={(e) => uploadFile(e.target.files)} type="file" />
       </FormControl>
 
       <FormControl mt="2%">
@@ -284,30 +248,43 @@ const Form3 = ({ getDegree, getLicenseNo }) => {
     console.log(percentageDone);
   };
 
-  const uploadFile = async (file) => {
-    const output = await lighthouse.upload(
-      file,
-      process.env.NEXT_PUBLIC_LIGHTHOUSE_API_KEY,
-      false,
-      null,
-      progressCallback
-    );
-    console.log("File Status:", output);
-
-    setIpfsUrl(output.data.Hash);
-
-    toast({
-      title: "Degree Certificate Uploaded to the IPFS.",
-      description: "Congratulations 🎉 ",
-      status: "success",
-      duration: 1000,
-      isClosable: true,
-      position: "top-right",
-    });
-
-    console.log(
-      "Visit at https://gateway.lighthouse.storage/ipfs/" + output.data.Hash
-    );
+  const uploadFile = async (files: FileList | null) => {
+    if (!isSensitiveUploadsEnabled()) {
+      toast({
+        title: "Upload Blocked",
+        description: SENSITIVE_UPLOAD_DISABLED_MESSAGE,
+        status: "warning",
+        duration: 4000,
+        isClosable: true,
+        position: "top-right",
+      });
+      return;
+    }
+    const selectedFile = files?.[0];
+    if (!selectedFile) return;
+    try {
+      const provider = new ethers.providers.Web3Provider(window.ethereum);
+      const accounts = await provider.send("eth_requestAccounts", []);
+      const encryptedRef = await encryptAndUploadToIpfs(selectedFile, [accounts[0]]);
+      setIpfsUrl(JSON.stringify(encryptedRef));
+      toast({
+        title: "Encrypted Degree Uploaded",
+        description: "Encrypted client-side before IPFS upload.",
+        status: "success",
+        duration: 2000,
+        isClosable: true,
+        position: "top-right",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Encrypted Upload Failed",
+        description: err?.message || "Could not encrypt and upload degree.",
+        status: "error",
+        duration: 4000,
+        isClosable: true,
+        position: "top-right",
+      });
+    }
   };
 
   getDegree(ipfsUrl);
@@ -370,50 +347,10 @@ export default function Multistep() {
     return (
       <>
         <Spinner />
-        <Center>Encrypting the data using Lit Protocol...</Center>
+        <Center>Encrypting and submitting registration...</Center>
       </>
     );
   }
-
-  const handleEncrypt = async (message) => {
-    const accessControlConditions = [
-      {
-        contractAddress: "",
-        standardContractType: "",
-        chain: "sepolia",
-        method: "eth_getBalance",
-        parameters: [":userAddress", "latest"],
-        returnValueTest: {
-          comparator: ">=",
-          value: "1000000000000", // 0.000001 ETH
-        },
-      },
-    ];
-    const provider = new ethers.providers.Web3Provider(window.ethereum);
-    const ethAccounts = await provider.send("eth_requestAccounts", []);
-    const ethersSigner = provider.getSigner();
-    const litNodeClient = new LitJsSdk.LitNodeClient({
-      litNetwork: LitNetwork.Cayenne,
-    });
-    await litNodeClient.connect();
-
-    console.log("encrypting data...");
-    const { ciphertext, dataToEncryptHash } = await LitJsSdk.encryptString(
-      {
-        accessControlConditions,
-        dataToEncrypt: message,
-      },
-      litNodeClient
-    );
-
-    let retString = "";
-    retString += ciphertext;
-    retString += " ";
-    retString += dataToEncryptHash;
-    retString = retString.toString();
-
-    return retString;
-  };
 
   const handleSubmit = async () => {
     const data = { email: email };
@@ -442,21 +379,15 @@ export default function Multistep() {
 
         const accounts = await provider.listAccounts();
 
-        const encryptedAdhar = await handleEncrypt(adhar);
-        console.log(encryptedAdhar);
-
-        const encryptedDegree = await handleEncrypt(degree);
-        console.log(encryptedDegree);
-
         const tx = await contract.createUser(
           name,
-          encryptedAdhar,
+          "",
           licenseNo,
           age,
           email,
           spec,
           profile,
-          encryptedDegree,
+          degree,
           2
         );
         setLoader(false);

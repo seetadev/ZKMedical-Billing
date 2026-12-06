@@ -36,7 +36,11 @@ import {
 } from "@chakra-ui/react";
 
 import doctorsideabi from "../../utils/abis/doctorsideabi.json";
-import lighthouse from "@lighthouse-web3/sdk";
+import {
+  isSensitiveUploadsEnabled,
+  SENSITIVE_UPLOAD_DISABLED_MESSAGE,
+} from "@/lib/security/uploadGuard";
+import { encryptAndUploadToIpfs } from "@/lib/crypto/encryptedIpfs";
 
 export default function ProfileForm() {
   const [diabetes, setDiabetes] = useState(false);
@@ -53,30 +57,47 @@ export default function ProfileForm() {
     console.log(percentageDone);
   };
 
-  const uploadFile = async (file) => {
-    const output = await lighthouse.upload(
-      file,
-      process.env.NEXT_PUBLIC_LIGHTHOUSE_API_KEY,
-      false,
-      null,
-      progressCallback
-    );
-    console.log("File Status:", output);
-
-    setIpfsUrl(output.data.Hash);
-
-    toast({
-      title: "Previous Medical Record Uploaded to the IPFS.",
-      description: "Congratulations 🎉 ",
-      status: "success",
-      duration: 1000,
-      isClosable: true,
-      position: "top-right",
-    });
-
-    console.log(
-      "Visit at https://gateway.lighthouse.storage/ipfs/" + output.data.Hash
-    );
+  const uploadFile = async (files: FileList | null) => {
+    if (!isSensitiveUploadsEnabled()) {
+      toast({
+        title: "Upload Blocked",
+        description: SENSITIVE_UPLOAD_DISABLED_MESSAGE,
+        status: "warning",
+        duration: 4000,
+        isClosable: true,
+        position: "top-right",
+      });
+      return;
+    }
+    const selectedFile = files?.[0];
+    if (!selectedFile) return;
+    try {
+      const provider = new ethers.providers.Web3Provider(window.ethereum);
+      const accounts = await provider.send("eth_requestAccounts", []);
+      const authorizedAddresses = [accounts[0]];
+      const encryptedRef = await encryptAndUploadToIpfs(
+        selectedFile,
+        authorizedAddresses
+      );
+      setIpfsUrl(JSON.stringify(encryptedRef));
+      toast({
+        title: "Encrypted Medical Record Uploaded",
+        description: "Encrypted client-side before IPFS upload.",
+        status: "success",
+        duration: 2000,
+        isClosable: true,
+        position: "top-right",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Encrypted Upload Failed",
+        description: err?.message || "Could not encrypt and upload record.",
+        status: "error",
+        duration: 4000,
+        isClosable: true,
+        position: "top-right",
+      });
+    }
   };
 
   const uploadReport = async () => {
