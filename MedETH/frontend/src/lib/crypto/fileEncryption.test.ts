@@ -5,6 +5,7 @@ import {
   decryptIpfsPayload,
   createOpaqueCiphertextFile,
   HEADER_LENGTH_BYTES,
+  MAX_FILE_SIZE_BYTES,
 } from "./fileEncryption";
 
 describe("fileEncryption (AES-256-GCM)", () => {
@@ -87,6 +88,34 @@ describe("fileEncryption (AES-256-GCM)", () => {
     await assert.rejects(
       () => decryptIpfsPayload(enc.envelope, wrongKey),
       /authentication tag mismatch/i
+    );
+  });
+
+  it("tampered AAD header (IV byte) fails GCM authentication", async () => {
+    const plaintext = new TextEncoder().encode("FAKE-AAD-TEST");
+    const enc = await encryptBytesForIpfs(plaintext, {
+      name: "aad.txt",
+      mimeType: "text/plain",
+    });
+
+    const tampered = new Uint8Array(enc.envelope);
+    tampered[10] ^= 0x01; // Flip a bit inside the 96-bit IV (authenticated via AAD)
+
+    await assert.rejects(
+      () => decryptIpfsPayload(tampered, enc.rawKeyBytes),
+      /authentication tag mismatch/i
+    );
+  });
+
+  it("rejects files exceeding MAX_FILE_SIZE_BYTES", async () => {
+    const oversized = new Uint8Array(MAX_FILE_SIZE_BYTES + 1);
+    await assert.rejects(
+      () =>
+        encryptBytesForIpfs(oversized, {
+          name: "huge.bin",
+          mimeType: "application/octet-stream",
+        }),
+      /exceeds maximum supported size/i
     );
   });
 });
