@@ -52,7 +52,11 @@ import {
 } from "@chakra-ui/react";
 import { useToast } from "@chakra-ui/react";
 import { useRouter } from "next/navigation";
-import lighthouse from "@lighthouse-web3/sdk";
+import {
+  isSensitiveUploadsEnabled,
+  SENSITIVE_UPLOAD_DISABLED_MESSAGE,
+} from "@/lib/security/uploadGuard";
+import { encryptAndUploadToIpfs } from "@/lib/crypto/encryptedIpfs";
 
 interface DataProps {
   heading: string;
@@ -106,12 +110,11 @@ const index = () => {
     console.log(percentageDone);
   };
 
-  const uploadFile = async (file) => {
-    if (process.env.NEXT_PUBLIC_ENABLE_SENSITIVE_UPLOADS !== "true") {
+  const uploadFile = async (files: FileList | null) => {
+    if (!isSensitiveUploadsEnabled()) {
       toast({
         title: "Upload Blocked",
-        description:
-          "Sensitive document uploads to IPFS are disabled until client-side encryption is enabled.",
+        description: SENSITIVE_UPLOAD_DISABLED_MESSAGE,
         status: "warning",
         duration: 4000,
         isClosable: true,
@@ -119,29 +122,37 @@ const index = () => {
       });
       return;
     }
-    const output = await lighthouse.upload(
-      file,
-      process.env.NEXT_PUBLIC_LIGHTHOUSE_API_KEY,
-      false,
-      null,
-      progressCallback
-    );
-    console.log("File Status:", output);
-
-    setIpfsUrl(output.data.Hash);
-
-    toast({
-      title: "Prescription Uploaded to the IPFS.",
-      description: "Congratulations 🎉 ",
-      status: "success",
-      duration: 1000,
-      isClosable: true,
-      position: "top-right",
-    });
-
-    console.log(
-      "Visit at https://gateway.lighthouse.storage/ipfs/" + output.data.Hash
-    );
+    const selectedFile = files?.[0];
+    if (!selectedFile) return;
+    try {
+      const provider = new ethers.providers.Web3Provider(window.ethereum);
+      const accounts = await provider.send("eth_requestAccounts", []);
+      const authorizedAddresses = [accounts[0], modalPatientWallet].filter(
+        Boolean
+      );
+      const encryptedRef = await encryptAndUploadToIpfs(
+        selectedFile,
+        authorizedAddresses
+      );
+      setIpfsUrl(JSON.stringify(encryptedRef));
+      toast({
+        title: "Encrypted Prescription Uploaded",
+        description: "Encrypted client-side before IPFS upload.",
+        status: "success",
+        duration: 2000,
+        isClosable: true,
+        position: "top-right",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Encrypted Upload Failed",
+        description: err?.message || "Could not encrypt and upload prescription.",
+        status: "error",
+        duration: 4000,
+        isClosable: true,
+        position: "top-right",
+      });
+    }
   };
 
   const loadDoctorinfo = async () => {

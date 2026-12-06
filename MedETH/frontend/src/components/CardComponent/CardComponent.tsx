@@ -26,16 +26,8 @@ import { ethers } from "ethers";
 
 import { useSigner } from "wagmi";
 import { useToast } from "@chakra-ui/react";
-import * as LitJsSdk from "@lit-protocol/lit-node-client";
-import { LitNetwork } from "@lit-protocol/constants";
-import {
-  LitAccessControlConditionResource,
-  createSiweMessageWithRecaps,
-  generateAuthSig,
-  LitActionResource,
-} from "@lit-protocol/auth-helpers";
-import { LitAbility, AuthCallbackParams } from "@lit-protocol/types";
 import doctorsideabi from "../../utils/abis/doctorsideabi.json";
+import { fetchAndDecryptFromIpfs } from "@/lib/crypto/encryptedIpfs";
 
 const CardComponent = ({ sysUser, signal }) => {
   const age = sysUser.userAge.toNumber();
@@ -43,19 +35,30 @@ const CardComponent = ({ sysUser, signal }) => {
   const userId = sysUser.userId.toNumber();
 
   const [size, setSize] = useState("md");
-  const [adharsize, setAdharSize] = useState("md");
-  const [decryptedAdhar, setDecryptedAdhar] = useState("");
-  const [decryptedDegree, setDecryptedDegree] = useState("");
+  const [decryptedDegreeUrl, setDecryptedDegreeUrl] = useState("");
+  const [revokeDegreeUrl, setRevokeDegreeUrl] = useState<(() => void) | null>(null);
   const {
     isOpen: isEditOpen,
     onOpen: onEditOpen,
     onClose: onEditClose,
   } = useDisclosure();
-  const {
-    isOpen: isDeleteOpen,
-    onOpen: onDeleteOpen,
-    onClose: onDeleteClose,
-  } = useDisclosure();
+
+  const handleCloseDegreeModal = () => {
+    if (revokeDegreeUrl) {
+      revokeDegreeUrl();
+      setRevokeDegreeUrl(null);
+    }
+    setDecryptedDegreeUrl("");
+    onEditClose();
+  };
+
+  useEffect(() => {
+    return () => {
+      if (revokeDegreeUrl) {
+        revokeDegreeUrl();
+      }
+    };
+  }, [revokeDegreeUrl]);
 
   const handleSizeClick = async (newSize) => {
     await handleDecryptDegree(sysUser[8]);
@@ -63,177 +66,31 @@ const CardComponent = ({ sysUser, signal }) => {
     onEditOpen();
   };
 
-  const handleSizeClick2 = async (newSize) => {
-    await handleDecryptAdhar(sysUser[2]);
-    setSize(newSize);
-    onDeleteOpen();
-  };
-
   const toast = useToast();
 
-  const handleDecryptAdhar = async (stringToDecrypt) => {
-    console.log(stringToDecrypt);
-    const accessControlConditions = [
-      {
-        contractAddress: "",
-        standardContractType: "",
-        chain: "sepolia",
-        method: "eth_getBalance",
-        parameters: [":userAddress", "latest"],
-        returnValueTest: {
-          comparator: ">=",
-          value: "1000000000000", // 0.000001 ETH
-        },
-      },
-    ];
-    const provider = new ethers.providers.Web3Provider(window.ethereum);
-    const ethAccounts = await provider.send("eth_requestAccounts", []);
-    const ethersSigner = provider.getSigner();
-    const litNodeClient = new LitJsSdk.LitNodeClient({
-      litNetwork: LitNetwork.Cayenne,
-    });
-    await litNodeClient.connect();
+  const handleDecryptDegree = async (encryptedRefJson) => {
+    try {
+      const provider = new ethers.providers.Web3Provider(window.ethereum);
+      await provider.send("eth_requestAccounts", []);
+      const ethersSigner = provider.getSigner();
 
-    var nameArr = stringToDecrypt.split(" ");
-    var ciphertext = nameArr[0];
-    var dataToEncryptHash = nameArr[1];
-    console.log(ciphertext);
-    console.log(dataToEncryptHash);
-
-    console.log("decrypting...");
-
-    const accsResourceString =
-      await LitAccessControlConditionResource.generateResourceString(
-        accessControlConditions || [],
-        dataToEncryptHash || ""
-      );
-    console.log(accsResourceString);
-
-    const sessionSigs = await litNodeClient.getSessionSigs({
-      chain: "sepolia",
-      expiration: new Date(Date.now() + 1000 * 60 * 60 * 24).toISOString(), // 24 hours
-      resourceAbilityRequests: [
-        {
-          resource: new LitAccessControlConditionResource(accsResourceString),
-          ability: LitAbility.AccessControlConditionDecryption,
-        },
-      ],
-      authNeededCallback: async ({
-        resourceAbilityRequests,
-        expiration,
-        uri,
-      }) => {
-        const toSign = await createSiweMessageWithRecaps({
-          uri,
-          expiration,
-          resources: resourceAbilityRequests,
-          walletAddress: await ethersSigner.getAddress(),
-          nonce: await litNodeClient.getLatestBlockhash(),
-          litNodeClient,
-        });
-
-        return await generateAuthSig({
-          signer: ethersSigner,
-          toSign,
-        });
-      },
-    });
-    console.log(sessionSigs);
-    const decryptRes = await LitJsSdk.decryptToString(
-      {
-        accessControlConditions: accessControlConditions,
-        ciphertext: ciphertext,
-        dataToEncryptHash: dataToEncryptHash,
-        sessionSigs: sessionSigs,
-        chain: "sepolia",
-      },
-      litNodeClient
-    );
-
-    console.log("✅ decryptRes:", decryptRes);
-    setDecryptedAdhar(decryptRes);
-  };
-
-  const handleDecryptDegree = async (stringToDecrypt) => {
-    const accessControlConditions = [
-      {
-        contractAddress: "",
-        standardContractType: "",
-        chain: "sepolia",
-        method: "eth_getBalance",
-        parameters: [":userAddress", "latest"],
-        returnValueTest: {
-          comparator: ">=",
-          value: "1000000000000", // 0.000001 ETH
-        },
-      },
-    ];
-    const provider = new ethers.providers.Web3Provider(window.ethereum);
-    const ethAccounts = await provider.send("eth_requestAccounts", []);
-    const ethersSigner = provider.getSigner();
-    const litNodeClient = new LitJsSdk.LitNodeClient({
-      litNetwork: LitNetwork.Cayenne,
-    });
-    await litNodeClient.connect();
-
-    var nameArr = stringToDecrypt.split(" ");
-    var ciphertext = nameArr[0];
-    var dataToEncryptHash = nameArr[1];
-    console.log(ciphertext);
-    console.log(dataToEncryptHash);
-
-    console.log("decrypting...");
-
-    const accsResourceString =
-      await LitAccessControlConditionResource.generateResourceString(
-        accessControlConditions || [],
-        dataToEncryptHash || ""
-      );
-    console.log(accsResourceString);
-
-    const sessionSigs = await litNodeClient.getSessionSigs({
-      chain: "sepolia",
-      expiration: new Date(Date.now() + 1000 * 60 * 60 * 24).toISOString(), // 24 hours
-      resourceAbilityRequests: [
-        {
-          resource: new LitAccessControlConditionResource(accsResourceString),
-          ability: LitAbility.AccessControlConditionDecryption,
-        },
-      ],
-      authNeededCallback: async ({
-        resourceAbilityRequests,
-        expiration,
-        uri,
-      }) => {
-        const toSign = await createSiweMessageWithRecaps({
-          uri,
-          expiration,
-          resources: resourceAbilityRequests,
-          walletAddress: await ethersSigner.getAddress(),
-          nonce: await litNodeClient.getLatestBlockhash(),
-          litNodeClient,
-        });
-
-        return await generateAuthSig({
-          signer: ethersSigner,
-          toSign,
-        });
-      },
-    });
-    console.log(sessionSigs);
-    const decryptRes = await LitJsSdk.decryptToString(
-      {
-        accessControlConditions: accessControlConditions,
-        ciphertext: ciphertext,
-        dataToEncryptHash: dataToEncryptHash,
-        sessionSigs: sessionSigs,
-        chain: "sepolia",
-      },
-      litNodeClient
-    );
-
-    console.log("✅ decryptRes:", decryptRes);
-    setDecryptedDegree(decryptRes);
+      const handle = await fetchAndDecryptFromIpfs(encryptedRefJson, ethersSigner);
+      if (revokeDegreeUrl) {
+        revokeDegreeUrl();
+      }
+      const { url, revoke } = handle.createBlobUrl();
+      setDecryptedDegreeUrl(url);
+      setRevokeDegreeUrl(() => revoke);
+    } catch (err: any) {
+      toast({
+        title: "Decryption Failed",
+        description: err?.message || "Not authorized to decrypt this degree.",
+        status: "error",
+        duration: 4000,
+        isClosable: true,
+        position: "top-right",
+      });
+    }
   };
 
   const approveUser = async () => {
@@ -340,20 +197,6 @@ const CardComponent = ({ sysUser, signal }) => {
             >
               View Degree
             </Button>
-            <Button
-              w={"full"}
-              mt={8}
-              bg={useColorModeValue("#151f21", "gray.900")}
-              color={"white"}
-              rounded={"md"}
-              _hover={{
-                transform: "translateY(-2px)",
-                boxShadow: "lg",
-              }}
-              onClick={() => handleSizeClick2("xl")}
-            >
-              View Aadhar
-            </Button>
             {signal == 1 && (
               <Button
                 w={"full"}
@@ -370,38 +213,20 @@ const CardComponent = ({ sysUser, signal }) => {
                 Approve
               </Button>
             )}
-            <Modal isOpen={isEditOpen} onClose={onEditClose}>
+            <Modal isOpen={isEditOpen} onClose={handleCloseDegreeModal}>
               <ModalOverlay />
               <ModalContent>
                 <ModalHeader>Degree</ModalHeader>
                 <ModalCloseButton />
                 <ModalBody>
-                  {role == 2 ? (
-                    <Image
-                      src={`https://gateway.lighthouse.storage/ipfs/${decryptedDegree}`}
-                    ></Image>
+                  {role == 2 && decryptedDegreeUrl ? (
+                    <Image src={decryptedDegreeUrl} alt="Decrypted degree" />
                   ) : (
                     <Text>User and other 3rd parties do not need a degree</Text>
                   )}
                 </ModalBody>
                 <ModalFooter>
-                  <Button onClick={onEditClose}>Close</Button>
-                </ModalFooter>
-              </ModalContent>
-            </Modal>
-
-            <Modal isOpen={isDeleteOpen} onClose={onDeleteClose}>
-              <ModalOverlay />
-              <ModalContent>
-                <ModalHeader>AdharCard</ModalHeader>
-                <ModalCloseButton />
-                <ModalBody>
-                  <Image
-                    src={`https://gateway.lighthouse.storage/ipfs/${decryptedAdhar}`}
-                  ></Image>
-                </ModalBody>
-                <ModalFooter>
-                  <Button onClick={onDeleteClose}>Close</Button>
+                  <Button onClick={handleCloseDegreeModal}>Close</Button>
                 </ModalFooter>
               </ModalContent>
             </Modal>
